@@ -1,54 +1,35 @@
-pub mod Helper{
-    use std::process::exit;
+pub mod Helper {
+    use std::path::PathBuf;
 
-
-
-    const DBG_STR: &str = "";
-    const OK:i32 = 0;
-    const ERR:i32 = -1;
-
-
-    #[derive(Debug,Clone)]
-    pub struct CLI{
-        pub dbg: bool
+    #[derive(Debug, Clone)]
+    pub struct CLI {
+        pub dbg: bool,
+        pub spec_path: PathBuf,
     }
 
-
-    pub fn Help(){
-        println!("{DBG_STR}");
-        exit(OK);
-    }
-
-
-    impl CLI{
-        pub fn new() -> Self{
-            Self {dbg: false  }
-        }
-
-        pub fn Parse_Args(&mut self){
-            let args: Vec<String> = std::env::args().skip(1).collect();
-           for i in &args{
-                if i == "-d" || i == "--debug" || i == " --DEBUG" || i == "-D"{
-                    self.dbg = true;
-                } else if i == "-h" || i == "--help" || i == " --HELP" || i == "-H"{
-                    Help();
-                } else{
-                    Help();
+    impl CLI {
+        pub fn parse_args() -> Result<Self, String> {
+            let mut cli = Self {dbg: false,spec_path: PathBuf::from("sample.yml")};
+            let mut positional_seen = false;
+            let mut args = std::env::args().skip(1);
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "-d" | "--debug" | "-D" => cli.dbg = true,
+                    "-h" | "--help" | "-H" => {
+                        println!("Usage: YFSpectex [--debug] [SPEC.yml]\nDefaults to sample.yml.");
+                        std::process::exit(0);
+                    }
+                    value if value.starts_with('-') => {
+                        return Err(format!("unknown option: {value}"));
+                    },
+                    value if !positional_seen => {
+                        cli.spec_path = PathBuf::from(value);
+                        positional_seen = true;
+                    }
+                    value => return Err(format!("unexpected extra argument: {value}")),
                 }
-           } 
-
-
+            }
+            Ok(cli)
         }
-
-
-
     }
-
-
-    
-
-
-
-
-
 }

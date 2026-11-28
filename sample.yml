@@ -1,0 +1,39 @@
+module: bank_account
+
+target:
+  rust_type: "my_crate::BankAccount"
+
+constructor:
+  rust: "BankAccount::new()"
+
+state:
+  balance:
+    type: i64
+    initial: 0
+
+invariants:
+  - "balance >= 0"
+
+operations:
+  deposit:
+    rust_method: "deposit"   # Optional(if not provided assume the operation name aas rust_method)
+    args:
+      amount: i64
+
+    requires:
+      - "amount > 0"
+
+    ensures:
+      - "balance == old(balance) + amount"
+
+  withdraw:
+    rust_method: "withdraw"
+    args:
+      amount: i64
+
+    requires:
+      - "amount > 0"
+      - "amount <= balance"
+
+    ensures:
+      - "balance == old(balance) - amount"
