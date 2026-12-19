@@ -1,5 +1,5 @@
+use indexmap::IndexMap;
 use serde::Deserialize;
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -10,10 +10,10 @@ pub struct Spec {
     pub target: Target,
     pub constructor: Constructor,
     #[serde(default)]
-    pub state: BTreeMap<String, StateField>,
+    pub state: IndexMap<String, StateField>,
     #[serde(default)]
     pub invariants: Vec<String>,
-    pub operations: BTreeMap<String, Operation>,
+    pub operations: IndexMap<String, Operation>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -27,6 +27,8 @@ pub struct StateField {
     #[serde(rename = "type")]
     pub rust_type: String,
     pub initial: serde_yaml::Value,
+    #[serde(default)]
+    pub observe: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -34,7 +36,7 @@ pub struct Operation {
     #[serde(default)]
     pub rust_method: Option<String>, // If no method name provided the yml operation name wqill be taken
     #[serde(default)]
-    pub args: BTreeMap<String, String>,
+    pub args: IndexMap<String, String>,
     #[serde(default)]
     pub requires: Vec<String>,
     #[serde(default)]
@@ -45,13 +47,13 @@ pub struct Operation {
 pub struct ParsedSpec {
     pub spec: Spec,
     pub invars: Vec<Rule>,
-    pub ops: BTreeMap<String, ParsedOperation>,
+    pub ops: IndexMap<String, ParsedOperation>,
 }
 
 #[derive(Debug, Clone)]
 pub struct ParsedOperation {
     pub rust_method: String,
-    pub args: BTreeMap<String, String>,
+    pub args: IndexMap<String, String>,
     pub requires: Vec<Rule>,
     pub ensures: Vec<Rule>,
 }
