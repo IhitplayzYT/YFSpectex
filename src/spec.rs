@@ -28,7 +28,7 @@ pub struct StateField {
     pub rust_type: String,
     pub initial: serde_yaml::Value,
     #[serde(default)]
-    pub observe: Option<String>,
+    pub observe: Option<String>, // For getter/setter method access
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -129,7 +129,9 @@ pub fn parse(yaml: &str) -> Result<ParsedSpec, SpecError> {
     Ok(ParsedSpec {spec,invars,ops})
 }
 
-fn parse_rules(expressions: &[String], location: &str) -> Result<Vec<Rule>, SpecError> { expressions.iter().enumerate().map(|(i,expr)| {RuleParser::new(expr).parse().map_err(|message| SpecError::Rule {location: format!("{location}[{}]", i + 1),message})}).collect() }
+fn parse_rules(expressions: &[String], location: &str) -> Result<Vec<Rule>, SpecError> {
+    expressions.iter().enumerate().map(|(i,expr)| {RuleParser::new(expr).parse().map_err(|message| SpecError::Rule {location: format!("{location}[{}]", i + 1),message})}).collect() 
+}
 
 #[derive(Debug, Clone, PartialEq)]
 enum Token {
