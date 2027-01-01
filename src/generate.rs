@@ -137,3 +137,98 @@ fn validate_ident(name: &str, kind: &str) -> Result<(), GenerateError> {
     else { Err(GenerateError(format!("{kind} '{name}' is not a usable Rust identifier")))}
 }
 
+
+fn candidate_values(ty: &str) -> Option<Vec<String>> {
+    let vals = |bits: u32, signed: bool| {
+        let n = if signed { bits - 1 } else { bits };
+        let mut ret = vec!["0".to_string()];
+        ret.extend((0..n).map(|x| (1u128 << x).to_string()));
+        if signed { ret.extend((0..n).map(|x| format!("-{}", 1u128 << x))); }
+        ret
+    };
+    Some(match ty {
+        "i8" => vals(8, true),
+        "i16" => vals(16, true),
+        "i32" => vals(32, true),
+        "i64" => vals(64, true),
+        "i128" => vals(128, true),
+        "isize" => vals(isize::BITS, true),
+        "u8" => vals(8, false),
+        "u16" => vals(16, false),
+        "u32" => vals(32, false),
+        "u64" => vals(64, false),
+        "u128" => vals(128, false),
+        "usize" => vals(usize::BITS, false),
+        "bool" => vec!["false".to_string(), "true".to_string()],
+        _ => return None,
+    })
+}
+
+fn combinations(args: &[(String, Vec<String>)], limit: usize) -> Vec<Vec<String>> {
+    let mut res = vec![Vec::new()];
+    for (_, values) in args {
+        if res.len().saturating_mul(values.len()) > limit { return Vec::new(); }
+        res = res.into_iter().flat_map(|prefix| {
+            values.iter().map(move |value| {
+                let mut z = prefix.clone();
+                z.push(value.to_string());
+                z 
+            })
+        }).collect();
+    }
+    res
+}
+
+fn render_post_rule(rule: &Rule,parsed: &ParsedSpec,locals: &IndexMap<String, String>) -> Result<String, GenerateError> {
+    match rule {
+        Rule::Old(inner) => render_old(inner, parsed, locals),
+        Rule::Bool(value) => Ok(value.to_string()),
+        Rule::Integer(value) => Ok(value.to_string()),
+        Rule::Name(name) => render_name(name, parsed, locals, false),
+        Rule::Unary { op, value } => Ok(format!("({}{})",unary_symbol(*op),render_post_rule(value, parsed, locals)?)),
+        Rule::Binary { op, left, right } => Ok(format!("({} {} {})",render_post_rule(left, parsed, locals)?,binary_symbol(*op),render_post_rule(right, parsed, locals)?)),
+    }
+}
+
+fn collect_old_names(rule: &Rule, in_old: bool, names: &mut BTreeSet<String>) {
+    match rule {
+        Rule::Name(name) if in_old => {names.insert(name.clone());}
+        Rule::Old(inner) => collect_old_names(inner, true, names),
+        Rule::Unary { value, .. } => collect_old_names(value, in_old, names),
+        Rule::Binary { left, right, .. } => {
+            collect_old_names(left, in_old, names);
+            collect_old_names(right, in_old, names);
+        }
+        Rule::Bool(_) | Rule::Integer(_) | Rule::Name(_) => {}
+    }
+}
+
+fn emit_operation(out: &mut String,index: usize,name: &str,operation: &ParsedOperation,parsed: &ParsedSpec) -> Result<(), GenerateError> {
+    let candidates = operation.args.iter().map(|(arg, ty)| {Ok((arg.clone(), candidate_values(ty).ok_or_else(|| {GenerateError(format!("operation {name}: unsupported argument type '{ty}' for '{arg}'"))})?))}).collect::<Result<Vec<_>, GenerateError>>()?;
+    let combinations = combinations(&candidates, 256);
+    if combinations.is_empty() { return Err(GenerateError(format!("Op {name}: args candidate combinations exceeded 256 case limit")));}
+    for (case_index, values) in combinations.iter().enumerate() {
+        writeln!(out,"\n        // {name}, candidate set {}.",case_index + 1).unwrap();
+        let mut locals = IndexMap::new();
+        for ((arg, _), value) in candidates.iter().zip(values) {
+            writeln!(out, "        let {arg} = {value};").unwrap();
+            locals.insert(arg.clone(), arg.clone());
+        }
+        let mut old_names = BTreeSet::new();
+        for rule in operation.requires.iter().chain(operation.ensures.iter()) { collect_old_names(rule, false, &mut old_names);}
+        for state_name in parsed.spec.state.keys().filter(|name| old_names.contains(*name)){ writeln!(out,"        let __old_{state_name} = {};",observe_expr(state_name, &parsed.spec.state[state_name])).unwrap(); }
+        for (arg, _) in candidates.iter().filter(|(arg, _)| old_names.contains(arg)) { writeln!(out, "        let __old_{arg} = {arg};").unwrap(); }
+        let requires = operation.requires.iter().map(|rule| render_rule(rule, parsed, &locals, false)).collect::<Result<Vec<_>, _>>()?;
+        if !requires.is_empty() { writeln!(out, "        if {} {{", requires.join(" && ")).unwrap(); }
+        let indent = if requires.is_empty() { 8 } else { 12 };
+        let pad = " ".repeat(indent);
+        let args = operation.args.keys().cloned().collect::<Vec<_>>().join(", ");
+        writeln!(out, "{pad}sut.{}({args});", operation.rust_method).unwrap();
+        let ensures = operation.ensures.iter().map(|rule| render_post_rule(rule, parsed, &locals)).collect::<Result<Vec<_>, _>>()?;
+        for assertion in ensures {writeln!(out,"{pad}assert!({assertion}, \"postcondition failed for {name}\");").unwrap();}
+        write_assertions(out, &parsed.invars, parsed, &locals, indent)?;
+        writeln!(out, "{pad}__calls_{index} += 1;").unwrap();
+        if !requires.is_empty() { writeln!(out, "        }}").unwrap(); }
+    }
+    Ok(())
+}
