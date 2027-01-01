@@ -1,3 +1,4 @@
+###Spec
 module: bank_account
 
 target:
@@ -10,9 +11,12 @@ state:
   balance:
     type: i64
     initial: 0
+###Invariants
 
 invariants:
   - "balance >= 0"
+
+###Ops
 
 operations:
   deposit:
@@ -37,3 +41,5 @@ operations:
 
     ensures:
       - "balance == old(balance) - amount"
+
+###
